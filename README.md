@@ -7,12 +7,28 @@ container runs behind it. Work in progress.
 
 ```
 docker compose up --build
-curl localhost:8000/plans
 ```
 
-Four services: `db` (Postgres), `redis`, `api`, and `worker`. Only the worker can reach `docker.sock`.
-The API never starts containers itself, it records what you asked for and the worker makes it
-true.
+Then open http://localhost:8080. The same address serves the API under `/api`, for example
+`curl localhost:8080/api/plans`.
+
+Five services: `db` (Postgres), `redis`, `api`, `worker`, and `web` (nginx, serving the React app
+and proxying `/api`). Only the worker can reach `docker.sock`. The API never starts containers
+itself, it records what you asked for and the worker makes it true. The API is not published on
+the host, because it takes the client address from `X-Forwarded-For` for rate limiting and only
+the proxy should be able to set that.
+
+## Working on the code
+
+```
+docker compose up -d db redis
+cd backend && uv sync && uv run alembic upgrade head
+JWT_SECRET=dev-secret-that-is-long-enough-for-hs256 uv run uvicorn kiln.main:app --reload
+uv run python -m kiln.worker        # in another terminal, needs Docker
+cd frontend && npm install && npm run dev
+```
+
+The dev server on :5173 proxies `/api` to the API on :8000, so there is no CORS to set up.
 
 ## How an instance moves
 

@@ -13,4 +13,4 @@ RUN useradd --system kiln
 USER kiln
 
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && uvicorn kiln.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "alembic upgrade head && uvicorn kiln.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]

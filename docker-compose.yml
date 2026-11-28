@@ -27,13 +27,22 @@ services:
       DATABASE_URL: postgresql+asyncpg://kiln:kiln@db:5432/kiln
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
-    ports:
-      - "8000:8000"
+    # Not published on the host: the API trusts X-Forwarded-For from whoever reaches it, so the
+    # only way in is through the web service, which sets that header itself.
+    expose:
+      - "8000"
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  web:
+    build: ./frontend
+    ports:
+      - "8080:8080"
+    depends_on:
+      - api
 
   # The only service that can reach Docker. The API never gets the socket.
   worker:
