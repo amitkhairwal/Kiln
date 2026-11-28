@@ -1,9 +1,21 @@
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, String, func
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from kiln.db import Base
+
+# Where an instance can be, and which moves are legal, lives in kiln/states.py.
+STATUSES = (
+    "provisioning",
+    "booting",
+    "running",
+    "shutting_down",
+    "stopped",
+    "deleting",
+    "deleted",
+    "failed",
+)
 
 
 class User(Base):
@@ -38,3 +50,49 @@ class Plan(Base):
     # Money is whole micro-dollars (1_000_000 = $1) so hourly rates need no floats.
     hourly_micro_usd: Mapped[int]
     monthly_cap_micro_usd: Mapped[int]
+
+
+class Instance(Base):
+    __tablename__ = "instances"
+    __table_args__ = (
+        CheckConstraint(
+            "status in (" + ", ".join(f"'{s}'" for s in STATUSES) + ")", name="ck_instances_status"
+        ),
+        # A label is unique per user, but a deleted instance gives its label back.
+        Index(
+            "uq_instances_user_label",
+            "user_id",
+            "label",
+            unique=True,
+            postgresql_where=text("status <> 'deleted'"),
+        ),
+        Index("ix_instances_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    label: Mapped[str] = mapped_column(String(32))
+    plan_id: Mapped[str] = mapped_column(ForeignKey("plans.id"))
+    image: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), server_default="provisioning")
+    container_id: Mapped[str | None] = mapped_column(String(64))
+    failure_reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Last time the worker compared this row with Docker.
+    checked_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
+
+
+class InstanceEvent(Base):
+    """Append-only history. Every status change writes one row, nothing is updated or removed."""
+
+    __tablename__ = "instance_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    instance_id: Mapped[int] = mapped_column(
+        ForeignKey("instances.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    from_status: Mapped[str | None] = mapped_column(String(16))
+    to_status: Mapped[str] = mapped_column(String(16))
+    detail: Mapped[str | None] = mapped_column(Text)

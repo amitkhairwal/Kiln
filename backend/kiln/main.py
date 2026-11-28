@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from kiln.api import auth, plans
+from kiln.api import auth, instances, plans
 from kiln.config import JWT_SECRET
 from kiln.db import SessionDep
 from kiln.errors import install_handlers
@@ -13,6 +13,7 @@ app = FastAPI(title="kiln")
 install_handlers(app)
 app.include_router(auth.router)
 app.include_router(plans.router)
+app.include_router(instances.router)
 
 
 @app.get("/healthz")

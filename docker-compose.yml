@@ -25,5 +25,23 @@ services:
       db:
         condition: service_healthy
 
+  # The only service that can reach Docker. The API never gets the socket.
+  worker:
+    build: ./backend
+    command: ["python", "-m", "kiln.worker"]
+    # Access to docker.sock is already root on the host, so running as root in here adds nothing,
+    # and it avoids guessing the socket's group id on every machine.
+    user: root
+    environment:
+      DATABASE_URL: postgresql+asyncpg://kiln:kiln@db:5432/kiln
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+
 volumes:
   pgdata:

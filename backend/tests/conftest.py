@@ -8,14 +8,22 @@ from collections.abc import AsyncIterator, Awaitable, Callable  # noqa: E402
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
+from sqlalchemy.ext.asyncio import (  # noqa: E402
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import NullPool  # noqa: E402
 
 from kiln.config import DATABASE_URL  # noqa: E402
 from kiln.db import get_session  # noqa: E402
+from kiln.driver import Driver  # noqa: E402
 from kiln.main import app  # noqa: E402
+from kiln.reconciler import reconcile_one  # noqa: E402
+from tests.fake_driver import FakeDriver  # noqa: E402
 
 Headers = dict[str, str]
+Sessions = async_sessionmaker[AsyncSession]
 
 
 @pytest.fixture
@@ -24,23 +32,28 @@ def anyio_backend() -> str:
 
 
 @pytest.fixture
-async def client() -> AsyncIterator[AsyncClient]:
+async def sessions() -> AsyncIterator[Sessions]:
     # Each test gets its own event loop, so pooled asyncpg connections can't be shared across them.
     engine = create_async_engine(DATABASE_URL, poolclass=NullPool)
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with engine.begin() as conn:
+        # plans are seeded by the migration, so they stay.
+        await conn.execute(
+            text("truncate users, api_keys, instances, instance_events restart identity cascade")
+        )
+    yield async_sessionmaker(engine, expire_on_commit=False)
+    await engine.dispose()
 
-    async def session_for_test():  # type: ignore[no-untyped-def]
+
+@pytest.fixture
+async def client(sessions: Sessions) -> AsyncIterator[AsyncClient]:
+    async def session_for_test() -> AsyncIterator[AsyncSession]:
         async with sessions() as s:
             yield s
 
     app.dependency_overrides[get_session] = session_for_test
-    async with engine.begin() as conn:
-        # plans are seeded by the migration, so they stay.
-        await conn.execute(text("truncate users, api_keys restart identity cascade"))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
-    await engine.dispose()
 
 
 @pytest.fixture
@@ -52,3 +65,22 @@ def login(client: AsyncClient) -> Callable[[str], Awaitable[Headers]]:
         return {"Authorization": f"Bearer {token}"}
 
     return _login
+
+
+@pytest.fixture
+def driver() -> FakeDriver:
+    return FakeDriver()
+
+
+@pytest.fixture
+def settle(sessions: Sessions) -> Callable[[Driver], Awaitable[int]]:
+    """Run the worker until nothing is pending. Returns how many instances it handled."""
+
+    async def _settle(drv: Driver) -> int:
+        handled = 0
+        while await reconcile_one(sessions, drv):
+            handled += 1
+            assert handled < 50, "worker never settled"
+        return handled
+
+    return _settle
