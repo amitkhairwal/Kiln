@@ -121,3 +121,7 @@ Most tests use an in-memory stand-in for Docker. `tests/test_docker.py` uses the
 is skipped when there is none, so run the suite once on a machine with Docker. The rate limiter
 tests use fakeredis, and one more runs the Lua script on a real Redis when `REDIS_TEST_URL` is set
 (CI does this).
+
+## Design notes
+
+The reasoning behind the main choices, with what was considered and rejected, is in [docs/decisions](docs/decisions).

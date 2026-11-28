@@ -20,5 +20,9 @@ MAX_INSTANCES_PER_USER = 5
 IDEMPOTENCY_TTL_SECONDS = 24 * 3600
 
 # Token buckets as (burst size, tokens refilled per second).
-USER_RATE = (30, 1.0)  # every authenticated request, per user
+# Raised only by the benchmark, whose polling would otherwise be throttled.
+USER_RATE = (
+    int(os.environ.get("USER_RATE_BURST", "30")),
+    float(os.environ.get("USER_RATE_PER_SECOND", "1.0")),
+)  # every authenticated request, per user
 AUTH_RATE = (5, 5 / 60)  # signup and login, per client address: 5 at once, then 5 a minute
