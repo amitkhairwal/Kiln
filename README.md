@@ -25,6 +25,23 @@ Every change is checked against the table in `backend/kiln/states.py` and record
 The worker also looks at running and stopped instances every few seconds. If a container was
 killed or removed outside kiln, it restarts or recreates it.
 
+## Networking
+
+Each user gets one Docker bridge network, `kiln-u<user id>`, created when they launch their first
+instance. Docker does not route between bridge networks, so one user's instances cannot reach
+another's, by name or by address. Inside a user's network an instance answers to its label, so
+`web-1` can call `http://db-1:8080`. `tests/test_docker.py` checks both directions on a real
+daemon.
+
+Every instance also publishes its port on the host. Docker picks the port and picks a new one
+each time the container starts, so the API reports the current one as `port` (null while the
+instance is not running) and the worker keeps it up to date. Ports bind to 127.0.0.1; set
+`PUBLISH_HOST=0.0.0.0` on the worker to open them to the network.
+
+Known limits: networks are never removed (`docker network prune` clears empty ones), and Docker's
+default address pool only has room for roughly 30 networks, so a server with many users needs
+`default-address-pools` set in the daemon config.
+
 ## Limits and retries
 
 - **Instance limit.** A user can hold 5 instances. The check and the insert happen while the

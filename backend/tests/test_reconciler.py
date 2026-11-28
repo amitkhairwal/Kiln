@@ -158,3 +158,57 @@ async def test_a_busy_instance_does_not_hold_up_the_others(
     assert driver.creates == 2
     # One after the other would take a full second. SKIP LOCKED lets the second worker move on.
     assert elapsed < 0.9
+
+
+async def port_of(client: AsyncClient, headers: dict[str, str], iid: int) -> int | None:
+    r = await client.get(f"/instances/{iid}", headers=headers)
+    return r.json()["port"]  # type: ignore[no-any-return]
+
+
+async def test_the_port_is_only_there_while_the_instance_runs(
+    client: AsyncClient, login: Login, driver: FakeDriver, settle: Settle
+) -> None:
+    iid, headers = await launch(client, login)
+    assert await port_of(client, headers, iid) is None
+
+    await settle(driver)
+    first = await port_of(client, headers, iid)
+    assert first == driver.containers[iid].host_port
+
+    await client.post(f"/instances/{iid}/stop", headers=headers)
+    await settle(driver)
+    assert await port_of(client, headers, iid) is None
+
+    await client.post(f"/instances/{iid}/start", headers=headers)
+    await settle(driver)
+    again = await port_of(client, headers, iid)
+    assert again is not None and again != first  # Docker hands out a new one on every start
+
+
+async def test_the_port_follows_a_container_that_was_restarted_outside_kiln(
+    client: AsyncClient, login: Login, driver: FakeDriver, settle: Settle, sessions: Sessions
+) -> None:
+    iid, headers = await launch(client, login)
+    await settle(driver)
+    before = await port_of(client, headers, iid)
+
+    driver.restart(iid)
+    assert await reconcile_one(sessions, driver, drift_seconds=0)
+
+    after = await port_of(client, headers, iid)
+    assert after == driver.containers[iid].host_port
+    assert after != before
+    # Same container, still running: not a status change, so no new event.
+    assert await history(client, headers, iid) == ["provisioning", "running"]
+
+
+async def test_each_user_gets_their_own_network(
+    client: AsyncClient, login: Login, driver: FakeDriver, settle: Settle
+) -> None:
+    for email, label in (("a@example.com", "web-1"), ("b@example.com", "web-1")):
+        headers = await login(email)
+        await client.post("/instances", json={**BODY, "label": label}, headers=headers)
+    await settle(driver)
+
+    assert driver.networks == {"kiln-u1", "kiln-u2"}
+    assert {s.label for s in driver.specs.values()} == {"web-1"}  # the same label in both

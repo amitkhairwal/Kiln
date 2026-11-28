@@ -75,23 +75,27 @@ async def converge(
         case "provisioning" | "booting":
             if observed is None:
                 plan = await session.get_one(Plan, inst.plan_id)
-                spec = Spec(inst.id, inst.user_id, inst.image, plan.cpu_millis, plan.memory_mb)
-                inst.container_id = await asyncio.to_thread(driver.create_and_start, spec)
-            else:
-                if not observed.running:
-                    await asyncio.to_thread(driver.start, inst.id)
-                inst.container_id = observed.container_id
+                spec = Spec(
+                    inst.id, inst.user_id, inst.label, inst.image, plan.cpu_millis, plan.memory_mb
+                )
+                observed = await asyncio.to_thread(driver.create_and_start, spec)
+            elif not observed.running:
+                observed = await asyncio.to_thread(driver.start, inst.id)
+            inst.container_id = observed.container_id
+            inst.port = observed.host_port
             move(session, inst, "running", "container started")
 
         case "shutting_down":
             if observed and observed.running:
                 await asyncio.to_thread(driver.stop, inst.id)
+            inst.port = None
             move(session, inst, "stopped", "container stopped")
 
         case "deleting":
             if observed:
                 await asyncio.to_thread(driver.remove, inst.id)
             inst.container_id = None
+            inst.port = None
             inst.deleted_at = func.now()
             move(session, inst, "deleted", "container removed")
 
@@ -100,6 +104,10 @@ async def converge(
                 move(session, inst, "provisioning", "container is gone, creating a new one")
             elif not observed.running:
                 move(session, inst, "booting", "container exited, restarting it")
+            elif observed.host_port != inst.port:
+                # Restarted outside kiln: same container, new host port.
+                log.info("instance %s: port is now %s", inst.id, observed.host_port)
+                inst.port = observed.host_port
 
         case "stopped":
             if observed and observed.running:

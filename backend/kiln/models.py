@@ -79,6 +79,8 @@ class Instance(Base):
     status: Mapped[str] = mapped_column(String(16), server_default="provisioning")
     container_id: Mapped[str | None] = mapped_column(String(64))
     failure_reason: Mapped[str | None] = mapped_column(Text)
+    # Host port that reaches the instance while it runs. Docker chooses it, see driver.Observed.
+    port: Mapped[int | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     # Last time the worker compared this row with Docker.
     checked_at: Mapped[datetime | None]

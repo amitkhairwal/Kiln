@@ -34,6 +34,7 @@ class InstanceOut(BaseModel):
     image: str
     status: str
     failure_reason: str | None
+    port: int | None
     created_at: datetime
 
 
