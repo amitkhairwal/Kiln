@@ -24,6 +24,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 POLL = 0.1
+PASSWORD = "correct horse battery"
 
 
 def lower(headers) -> dict[str, str]:
@@ -82,14 +83,21 @@ def wait_for(api: Api, instance_id: int, want: str, seconds: float = 120) -> flo
 
 
 def clear(api: Api) -> None:
-    for i in api.instances():
-        if i["status"] != "deleting":
-            api.call("DELETE", f"/instances/{i['id']}")
+    """Delete every instance and wait until they are gone.
+
+    A delete answers 409 while the worker holds that instance, so it is repeated until it is taken.
+    """
     deadline = time.monotonic() + 120
-    while api.instances():
+    while True:
+        left = api.instances()
+        if not left:
+            return
         if time.monotonic() > deadline:
-            sys.exit("instances were not removed")
-        time.sleep(0.3)
+            sys.exit("instances were not removed: " + ", ".join(f"{i['id']}={i['status']}" for i in left))
+        for i in left:
+            if i["status"] != "deleting":
+                api.call("DELETE", f"/instances/{i['id']}")
+        time.sleep(0.5)
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -220,15 +228,21 @@ def main() -> None:
     parser.add_argument("--runs", type=int, default=15, help="sequential provisioning samples")
     parser.add_argument("--kills", type=int, default=10)
     parser.add_argument("--parallel", type=int, default=50)
+    parser.add_argument("--cleanup", metavar="EMAIL", help="delete what an earlier, interrupted run left behind")
     parser.add_argument("--skip", nargs="*", default=[], choices=["provisioning", "recovery", "quota", "idempotency"])
     args = parser.parse_args()
 
+    api = Api(args.url)
+    if args.cleanup:
+        api.token = api.call("POST", "/auth/login", {"email": args.cleanup, "password": PASSWORD})[2]["access_token"]
+        clear(api)
+        print("cleared")
+        return
     if "recovery" not in args.skip and docker("version", "--format", "{{.Server.Version}}").returncode != 0:
         sys.exit("docker is not reachable from here (needed to kill a container)")
-
-    api = Api(args.url)
-    creds = {"email": f"bench-{uuid.uuid4().hex[:8]}@example.com", "password": "correct horse battery"}
+    creds = {"email": f"bench-{uuid.uuid4().hex[:8]}@example.com", "password": PASSWORD}
     assert api.call("POST", "/auth/signup", creds)[0] == 201, "signup failed (rate limited? wait a minute)"
+    print(f"user {creds['email']}  (python bench/bench.py --cleanup <email> removes its instances)")
     api.token = api.call("POST", "/auth/login", creds)[2]["access_token"]
 
     steps = {
