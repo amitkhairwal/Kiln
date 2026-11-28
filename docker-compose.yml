@@ -14,15 +14,25 @@ services:
       interval: 2s
       retries: 15
 
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 15
+
   api:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+asyncpg://kiln:kiln@db:5432/kiln
+      REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
     ports:
       - "8000:8000"
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   # The only service that can reach Docker. The API never gets the socket.

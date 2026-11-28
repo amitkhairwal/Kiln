@@ -5,6 +5,7 @@ os.environ.setdefault("JWT_SECRET", "test-secret-at-least-32-bytes-long-ok")
 
 from collections.abc import AsyncIterator, Awaitable, Callable  # noqa: E402
 
+import fakeredis  # noqa: E402
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
@@ -15,10 +16,12 @@ from sqlalchemy.ext.asyncio import (  # noqa: E402
 )
 from sqlalchemy.pool import NullPool  # noqa: E402
 
+from kiln import config  # noqa: E402
 from kiln.config import DATABASE_URL  # noqa: E402
 from kiln.db import get_session  # noqa: E402
 from kiln.driver import Driver  # noqa: E402
 from kiln.main import app  # noqa: E402
+from kiln.ratelimit import get_redis  # noqa: E402
 from kiln.reconciler import reconcile_one  # noqa: E402
 from tests.fake_driver import FakeDriver  # noqa: E402
 
@@ -38,19 +41,37 @@ async def sessions() -> AsyncIterator[Sessions]:
     async with engine.begin() as conn:
         # plans are seeded by the migration, so they stay.
         await conn.execute(
-            text("truncate users, api_keys, instances, instance_events restart identity cascade")
+            text(
+                "truncate users, api_keys, instances, instance_events, "
+                "idempotency_keys restart identity cascade"
+            )
         )
     yield async_sessionmaker(engine, expire_on_commit=False)
     await engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def generous_rate_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Tests make far more requests than a person would. test_ratelimit.py sets its own.
+    monkeypatch.setattr(config, "USER_RATE", (100_000, 100_000.0))
+    monkeypatch.setattr(config, "AUTH_RATE", (100_000, 100_000.0))
+
+
 @pytest.fixture
-async def client(sessions: Sessions) -> AsyncIterator[AsyncClient]:
+async def redis() -> AsyncIterator[fakeredis.FakeAsyncRedis]:
+    r = fakeredis.FakeAsyncRedis()
+    yield r
+    await r.aclose()
+
+
+@pytest.fixture
+async def client(sessions: Sessions, redis: fakeredis.FakeAsyncRedis) -> AsyncIterator[AsyncClient]:
     async def session_for_test() -> AsyncIterator[AsyncSession]:
         async with sessions() as s:
             yield s
 
     app.dependency_overrides[get_session] = session_for_test
+    app.dependency_overrides[get_redis] = lambda: redis
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()

@@ -24,6 +24,14 @@ jobs:
           --health-cmd "pg_isready -U kiln"
           --health-interval 2s
           --health-retries 15
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-retries 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -37,6 +45,7 @@ jobs:
       - run: uv run pytest
         env:
           JWT_SECRET: ci-secret-at-least-32-bytes-long-ok
+          REDIS_TEST_URL: redis://localhost:6379/0
 
   image:
     runs-on: ubuntu-latest

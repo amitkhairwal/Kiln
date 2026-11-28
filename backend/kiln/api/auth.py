@@ -11,6 +11,7 @@ from kiln import config, security
 from kiln.db import SessionDep
 from kiln.errors import Page, api_error, paginate
 from kiln.models import ApiKey, User
+from kiln.ratelimit import RedisDep, check, limit_ip
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
@@ -58,6 +59,7 @@ class ApiKeyCreated(ApiKeyOut):
 
 async def current_user(
     session: SessionDep,
+    redis: RedisDep,
     creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> User:
     user = None
@@ -75,13 +77,17 @@ async def current_user(
         raise api_error(
             401, "Invalid or missing credentials", headers={"WWW-Authenticate": "Bearer"}
         )
+    # Here, not on each route, so no authenticated endpoint can forget it.
+    await check(redis, f"rl:user:{user.id}", config.USER_RATE)
     return user
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
-@router.post("/auth/signup", status_code=201, response_model=UserOut)
+@router.post(
+    "/auth/signup", status_code=201, response_model=UserOut, dependencies=[Depends(limit_ip)]
+)
 async def signup(body: Credentials, session: SessionDep) -> User:
     # scrypt is CPU-bound, so keep it off the event loop.
     password_hash = await asyncio.to_thread(security.hash_password, body.password)
@@ -95,7 +101,7 @@ async def signup(body: Credentials, session: SessionDep) -> User:
     return user
 
 
-@router.post("/auth/login", response_model=TokenOut)
+@router.post("/auth/login", response_model=TokenOut, dependencies=[Depends(limit_ip)])
 async def login(body: Credentials, session: SessionDep) -> TokenOut:
     user = await session.scalar(select(User).where(User.email == body.email))
     stored = user.password_hash if user else security.DUMMY_HASH

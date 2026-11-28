@@ -1,16 +1,18 @@
-from datetime import datetime
-from typing import Annotated
+import hashlib
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Header, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from kiln import config
 from kiln.api.auth import CurrentUser
 from kiln.db import SessionDep
 from kiln.driver import ImageName
 from kiln.errors import Page, api_error, paginate
-from kiln.models import Instance, InstanceEvent, Plan, User
+from kiln.models import IdempotencyKey, Instance, InstanceEvent, Plan, User
 from kiln.states import InvalidTransition, act
 
 router = APIRouter()
@@ -65,9 +67,50 @@ async def get_owned(
 
 
 @router.post("/instances", status_code=202, response_model=InstanceOut)
-async def create_instance(body: InstanceIn, user: CurrentUser, session: SessionDep) -> Instance:
+async def create_instance(
+    body: InstanceIn,
+    user: CurrentUser,
+    session: SessionDep,
+    response: Response,
+    idempotency_key: Annotated[str | None, Header(min_length=1, max_length=255)] = None,
+) -> Instance | dict[str, Any]:
     if await session.get(Plan, body.plan_id) is None:
         raise api_error(422, "Unknown plan", "plan_id")
+
+    # Everything below happens while this user's row is locked, so two requests from the same
+    # user run one after the other. That is what makes the quota count and the idempotency lookup
+    # safe: without it, 50 parallel requests all count 0 instances and all get through.
+    # NO KEY UPDATE conflicts with other writers but not with the foreign-key checks of inserts.
+    await session.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
+
+    request_hash = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    if idempotency_key:
+        saved = await session.get(IdempotencyKey, (user.id, idempotency_key))
+        if saved and datetime.now(UTC) - saved.created_at > timedelta(
+            seconds=config.IDEMPOTENCY_TTL_SECONDS
+        ):
+            await session.execute(
+                delete(IdempotencyKey).where(
+                    IdempotencyKey.user_id == user.id, IdempotencyKey.key == idempotency_key
+                )
+            )
+            saved = None
+        if saved:
+            if saved.request_hash != request_hash:
+                raise api_error(
+                    422, "This Idempotency-Key was already used with a different request"
+                )
+            response.headers["Idempotent-Replayed"] = "true"
+            return saved.response
+
+    live = await session.scalar(
+        select(func.count())
+        .select_from(Instance)
+        .where(Instance.user_id == user.id, Instance.status != "deleted")
+    )
+    if (live or 0) >= config.MAX_INSTANCES_PER_USER:
+        raise api_error(403, f"Instance limit reached ({config.MAX_INSTANCES_PER_USER})")
+
     inst = Instance(
         user_id=user.id,
         label=body.label,
@@ -85,6 +128,15 @@ async def create_instance(body: InstanceIn, user: CurrentUser, session: SessionD
             instance_id=inst.id, from_status=None, to_status="provisioning", detail="created"
         )
     )
+    if idempotency_key:
+        session.add(
+            IdempotencyKey(
+                user_id=user.id,
+                key=idempotency_key,
+                request_hash=request_hash,
+                response=InstanceOut.model_validate(inst).model_dump(mode="json"),
+            )
+        )
     await session.commit()
     return inst
 

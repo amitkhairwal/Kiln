@@ -10,6 +10,7 @@ dependencies = [
     "alembic>=1.14",
     "pyjwt>=2.15.1",
     "docker>=7.2.0",
+    "redis>=8.2.0",
 ]
 
 [dependency-groups]
@@ -18,6 +19,7 @@ dev = [
     "httpx>=0.28",
     "ruff>=0.8",
     "mypy>=1.13",
+    "fakeredis[lua]>=2.41.0",
 ]
 
 [tool.ruff]

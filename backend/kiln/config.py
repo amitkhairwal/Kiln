@@ -1,6 +1,7 @@
 import os
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql+asyncpg://kiln:kiln@localhost:5432/kiln")
+REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 JWT_SECRET = os.environ.get("JWT_SECRET", "")
 JWT_TTL_SECONDS = 3600
 
@@ -8,3 +9,12 @@ JWT_TTL_SECONDS = 3600
 POLL_SECONDS = 1.0
 # A running or stopped instance is compared with Docker at most this often.
 DRIFT_SECONDS = 5.0
+
+# Instances a user can have at once. One that is still being deleted counts until it is gone.
+MAX_INSTANCES_PER_USER = 5
+# A repeated Idempotency-Key within this window replays the first answer.
+IDEMPOTENCY_TTL_SECONDS = 24 * 3600
+
+# Token buckets as (burst size, tokens refilled per second).
+USER_RATE = (30, 1.0)  # every authenticated request, per user
+AUTH_RATE = (5, 5 / 60)  # signup and login, per client address: 5 at once, then 5 a minute
