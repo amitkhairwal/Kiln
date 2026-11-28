@@ -1,7 +1,37 @@
 # kiln
 
-A small self-service compute API. You pick a plan, launch an instance, and a real Docker
-container runs behind it. Work in progress.
+A small self-service compute API in the spirit of Linode. You sign up, pick a plan, and launch an
+instance. A real Docker container starts behind it, with its own CPU and memory limits, a private
+network per user, and a port you can open. A React dashboard sits on top, with hourly billing and
+live CPU and memory.
+
+![Instances](docs/screenshots/instances.png)
+
+- **Auth.** JWT for the dashboard and API keys for scripts. Keys are stored as hashes and shown once.
+  Login and signup are rate limited per address, everything else per user.
+- **Instances.** Create, start, stop, delete. Each change is a validated state transition, recorded
+  in an append-only event log.
+- **Self-healing.** A worker keeps containers matching what was asked for. Kill one with
+  `docker kill` and it is back in about four seconds.
+- **Safe under concurrency.** The instance limit and `Idempotency-Key` handling hold when requests
+  arrive at the same moment, and tests fail if the locking is removed.
+- **Billing.** Worked out from the event log. Only running time counts, rounded up to whole hours,
+  with a monthly cap per plan.
+- **Live stats.** CPU and memory over a WebSocket, sampled only while someone is watching.
+
+## How it fits together
+
+```
+browser --> web (nginx) --/api--> api (FastAPI) --> db (Postgres)
+                                    |                  ^
+                                    v                  |
+                                  redis <-------- worker --> docker.sock --> instance containers
+```
+
+The API records what you asked for and never touches Docker. The worker reads that from Postgres
+and makes it true, so a restart of either loses nothing. Redis holds the rate limit counters and
+carries live stats from the worker to the API. The reasoning behind the main choices is in
+[docs/decisions](docs/decisions).
 
 ## Running it
 
@@ -56,6 +86,8 @@ billing job that can fall behind or miss a restart. The rules are in `backend/ki
 
 Known limit: it reads timestamps the database wrote when each event was saved, so a worker that
 was down for an hour with an instance already running still bills that hour as running.
+
+![Usage](docs/screenshots/usage.png)
 
 ## Live stats
 
