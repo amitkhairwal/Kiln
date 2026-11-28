@@ -40,3 +40,12 @@ export function when(iso: string): string {
 export function instanceUrl(port: number): string {
   return `http://${window.location.hostname}:${port}`
 }
+
+/** 9000 -> "2h 30m". Short runs show minutes or seconds so they do not read as zero. */
+export function duration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  if (hours === 0) return `${minutes}m`
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`
+}

@@ -45,6 +45,22 @@ export interface ApiKeyCreated extends ApiKey {
   key: string
 }
 
+export interface UsageLine {
+  instance_id: number
+  label: string
+  plan_id: string
+  running_seconds: number
+  billable_hours: number
+  amount_micro_usd: number
+  capped: boolean
+}
+
+export interface Usage {
+  month: string
+  instances: UsageLine[]
+  total_micro_usd: number
+}
+
 export interface Page<T> {
   data: T[]
   page: number
@@ -139,6 +155,8 @@ export const api = {
   act: (id: number, action: 'start' | 'stop') =>
     request<Instance>(`/instances/${id}/${action}`, { method: 'POST' }),
   remove: (id: number) => request<Instance>(`/instances/${id}`, { method: 'DELETE' }),
+
+  usage: (month: string) => request<Usage>(`/usage?month=${month}`),
 
   keys: () => request<Page<ApiKey>>('/api-keys?page_size=100'),
   createKey: (name: string) => request<ApiKeyCreated>('/api-keys', { method: 'POST', body: { name } }),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Instance, Status } from './api'
-import { anyPending, cpu, memory, usd } from './format'
+import { anyPending, cpu, duration, memory, usd } from './format'
 
 function instance(status: Status): Instance {
   return { id: 1, label: 'web', plan_id: 'kiln-nano', image: 'nginx', status, failure_reason: null, port: null, created_at: '' }
@@ -32,5 +32,14 @@ describe('anyPending', () => {
     expect(anyPending([instance('running'), instance('stopped'), instance('failed')])).toBe(false)
     expect(anyPending([])).toBe(false)
     expect(anyPending(undefined)).toBe(false)
+  })
+})
+
+describe('duration', () => {
+  it('reads naturally at each size', () => {
+    expect(duration(45)).toBe('45s')
+    expect(duration(90)).toBe('1m')
+    expect(duration(3600)).toBe('1h')
+    expect(duration(9000)).toBe('2h 30m')
   })
 })

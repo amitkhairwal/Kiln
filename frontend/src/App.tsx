@@ -6,6 +6,7 @@ import InstanceDetail from './pages/InstanceDetail'
 import Instances from './pages/Instances'
 import Keys from './pages/Keys'
 import Login from './pages/Login'
+import Usage from './pages/Usage'
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { logout } = useAuth()
@@ -17,6 +18,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <span className="wordmark">kiln</span>
         <nav>
           <NavLink to="/" end>Instances</NavLink>
+          <NavLink to="/usage">Usage</NavLink>
           <NavLink to="/keys">API keys</NavLink>
         </nav>
         <span className="spacer" />
@@ -37,6 +39,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Instances />} />
         <Route path="/instances/:id" element={<InstanceDetail />} />
+        <Route path="/usage" element={<Usage />} />
         <Route path="/keys" element={<Keys />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

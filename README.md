@@ -41,6 +41,22 @@ Every change is checked against the table in `backend/kiln/states.py` and record
 The worker also looks at running and stopped instances every few seconds. If a container was
 killed or removed outside kiln, it restarts or recreates it.
 
+## Billing
+
+`GET /usage?month=2026-11` returns what each instance cost in a month. It is worked out from an
+instance's event history when asked for, not counted while the instance runs, so there is no
+billing job that can fall behind or miss a restart. The rules are in `backend/kiln/billing.py`:
+
+- Only time spent `running` is billed. Provisioning, booting, stopped and failed are free.
+- An instance's running time for the month is rounded up to whole hours, once. Any running time
+  is a started hour. Rounding every run on its own would charge ten hours for ten short restarts.
+- The result is limited to the plan's monthly cap.
+- Months are calendar months in UTC, and a run across midnight on the 1st is split between them.
+- Money is whole micro-dollars (1,000,000 to the dollar), so there are no floats anywhere in it.
+
+Known limit: it reads timestamps the database wrote when each event was saved, so a worker that
+was down for an hour with an instance already running still bills that hour as running.
+
 ## Networking
 
 Each user gets one Docker bridge network, `kiln-u<user id>`, created when they launch their first
