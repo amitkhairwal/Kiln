@@ -49,3 +49,17 @@ export function duration(seconds: number): string {
   if (hours === 0) return `${minutes}m`
   return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`
 }
+
+/** Where the stats socket for an instance lives, on the same host and scheme as the page. */
+export function statsUrl(id: number, loc: Pick<Location, 'protocol' | 'host'> = window.location): string {
+  return `${loc.protocol === 'https:' ? 'wss' : 'ws'}://${loc.host}/api/instances/${id}/stats`
+}
+
+/** Points for an SVG polyline, newest on the right. The scale is fixed 0 to max, not the data. */
+export function sparkline(values: number[], width: number, height: number, max = 100, slots = values.length): string {
+  const step = slots > 1 ? width / (slots - 1) : 0
+  const offset = slots - values.length // a short history sits against the right edge
+  return values
+    .map((v, n) => `${((n + offset) * step).toFixed(1)},${(height - (Math.min(v, max) / max) * height).toFixed(1)}`)
+    .join(' ')
+}

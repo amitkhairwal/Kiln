@@ -118,6 +118,21 @@ async def test_driver_lifecycle_and_port(real: DockerDriver) -> None:
 
 
 @needs_docker
+async def test_stats_of_a_running_container_and_of_one_that_is_not(real: DockerDriver) -> None:
+    assert real.stats(INSTANCES[0]) is None  # no container at all
+
+    real.create_and_start(spec(INSTANCES[0]))
+    stats = real.stats(INSTANCES[0])
+    assert stats is not None
+    assert 0 <= stats.cpu_percent <= 100
+    assert 0 < stats.memory_bytes < stats.memory_limit_bytes
+    assert stats.memory_limit_bytes == 256 * 1024 * 1024  # the plan's limit, not the host's
+
+    real.stop(INSTANCES[0])
+    assert real.stats(INSTANCES[0]) is None
+
+
+@needs_docker
 async def test_the_published_port_reaches_the_instance(real: DockerDriver) -> None:
     made = real.create_and_start(spec(INSTANCES[0], image="nginx"))
 

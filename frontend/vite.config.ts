@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/api': { target: 'http://localhost:8000', rewrite: (path) => path.replace(/^\/api/, '') },
+      '/api': { target: 'http://localhost:8000', ws: true, rewrite: (path) => path.replace(/^\/api/, '') },
     },
   },
   test: { environment: 'jsdom', globals: false },

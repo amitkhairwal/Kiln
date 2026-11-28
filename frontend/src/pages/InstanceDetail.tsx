@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError, api } from '../api'
+import LiveStats from '../components/LiveStats'
 import StatusBadge from '../components/StatusBadge'
 import { cpu, instanceUrl, isPending, label, memory, usd, when } from '../format'
 
@@ -89,6 +90,8 @@ export default function InstanceDetail() {
         <dt>Created</dt>
         <dd>{when(i.created_at)}</dd>
       </dl>
+
+      {i.status === 'running' && <LiveStats id={id} />}
 
       <section>
         <h2>History</h2>

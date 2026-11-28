@@ -6,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from kiln import config, security
 from kiln.db import SessionDep
@@ -57,22 +58,24 @@ class ApiKeyCreated(ApiKeyOut):
     key: str
 
 
+async def authenticate(session: AsyncSession, token: str) -> User | None:
+    """The user a JWT or an API key belongs to, or None if it is not valid."""
+    if token.startswith(security.KEY_PREFIX):
+        return await session.scalar(
+            select(User)
+            .join(ApiKey, ApiKey.user_id == User.id)
+            .where(ApiKey.key_hash == security.hash_api_key(token))
+        )
+    user_id = security.read_token(token)
+    return None if user_id is None else await session.get(User, user_id)
+
+
 async def current_user(
     session: SessionDep,
     redis: RedisDep,
     creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> User:
-    user = None
-    if creds is not None:
-        token = creds.credentials
-        if token.startswith(security.KEY_PREFIX):
-            user = await session.scalar(
-                select(User)
-                .join(ApiKey, ApiKey.user_id == User.id)
-                .where(ApiKey.key_hash == security.hash_api_key(token))
-            )
-        elif (user_id := security.read_token(token)) is not None:
-            user = await session.get(User, user_id)
+    user = await authenticate(session, creds.credentials) if creds else None
     if user is None:
         raise api_error(
             401, "Invalid or missing credentials", headers={"WWW-Authenticate": "Bearer"}

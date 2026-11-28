@@ -57,6 +57,24 @@ billing job that can fall behind or miss a restart. The rules are in `backend/ki
 Known limit: it reads timestamps the database wrote when each event was saved, so a worker that
 was down for an hour with an instance already running still bills that hour as running.
 
+## Live stats
+
+The instance page shows CPU and memory as they change. The browser opens a WebSocket to
+`/instances/{id}/stats` and sends its token as the first message (a header cannot be set on a
+browser WebSocket, and a token in the URL ends up in server logs). Samples flow like this:
+
+1. While the socket is open the API keeps a Redis key `stats:watch:<id>` alive, with a 15 second
+   expiry that it renews every 5.
+2. The worker looks for those keys every two seconds, asks Docker for stats of only those
+   containers, and publishes each result on the channel `stats:<id>`.
+3. The API forwards what arrives on that channel to the browser.
+
+Docker takes about a second to produce one sample, so sampling every running instance all the
+time would cost a lot to feed screens nobody has open. Closing the page lets the key expire and the
+sampling stops. CPU is shown as a share of the instance's own limit, and memory leaves out page
+cache the way `docker stats` does. The socket is refused with close code 4401 (bad token), 4404 (no
+such instance, or not yours) or 4429 (rate limited), and the page does not retry on those.
+
 ## Networking
 
 Each user gets one Docker bridge network, `kiln-u<user id>`, created when they launch their first

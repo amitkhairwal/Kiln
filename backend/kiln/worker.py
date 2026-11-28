@@ -7,10 +7,25 @@ import signal
 
 from kiln import config
 from kiln.db import Session
-from kiln.driver import DockerDriver
+from kiln.driver import DockerDriver, Driver
+from kiln.ratelimit import get_redis
 from kiln.reconciler import reconcile_one
+from kiln.stats import stats_loop
 
 log = logging.getLogger("kiln.worker")
+
+
+async def reconcile_loop(driver: Driver, stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            worked = await reconcile_one(Session, driver)
+        except Exception:
+            # The database may be restarting or not migrated yet. Wait and look again.
+            log.exception("reconcile failed")
+            worked = False
+        if not worked:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), config.POLL_SECONDS)
 
 
 async def main() -> None:
@@ -22,16 +37,8 @@ async def main() -> None:
         asyncio.get_running_loop().add_signal_handler(sig, stop.set)
 
     log.info("worker started")
-    while not stop.is_set():
-        try:
-            worked = await reconcile_one(Session, driver)
-        except Exception:
-            # The database may be restarting or not migrated yet. Wait and look again.
-            log.exception("reconcile failed")
-            worked = False
-        if not worked:
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), config.POLL_SECONDS)
+    # Stats run beside reconciling, so a slow sample never holds up a start or a stop.
+    await asyncio.gather(reconcile_loop(driver, stop), stats_loop(get_redis(), driver, stop))
     log.info("worker stopped")
 
 

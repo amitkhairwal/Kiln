@@ -3,7 +3,7 @@
 import time
 from dataclasses import replace
 
-from kiln.driver import DriverError, Observed, Spec, network_name
+from kiln.driver import DriverError, Observed, Spec, Stats, network_name
 
 
 class FakeDriver:
@@ -16,6 +16,9 @@ class FakeDriver:
         self.fail_create: str | None = None
         self.down = False
         self._next_port = 40_000
+        self.stats_calls: list[int] = []
+        self.cpu_percent = 12.5
+        self.stats_fail: set[int] = set()
 
     def _new_port(self) -> int:
         # Like Docker, hand out a different host port every time a container starts.
@@ -28,6 +31,15 @@ class FakeDriver:
         if self.down:
             raise DriverError("cannot connect to the docker daemon")
         return self.containers.get(instance_id)
+
+    def stats(self, instance_id: int) -> Stats | None:
+        self.stats_calls.append(instance_id)
+        if instance_id in self.stats_fail:
+            raise DriverError("docker stats failed")
+        seen = self.containers.get(instance_id)
+        if seen is None or not seen.running:
+            return None
+        return Stats(self.cpu_percent, 64 * 1024 * 1024, 256 * 1024 * 1024)
 
     def create_and_start(self, spec: Spec) -> Observed:
         time.sleep(self.create_delay)

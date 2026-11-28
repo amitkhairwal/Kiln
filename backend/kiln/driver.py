@@ -10,7 +10,7 @@ network an instance can be reached by its label, e.g. http://web-1:8080.
 """
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 import docker
 from docker.errors import APIError, DockerException, NotFound
@@ -59,8 +59,40 @@ class Observed:
     host_port: int | None
 
 
+@dataclass(frozen=True)
+class Stats:
+    cpu_percent: float  # share of the instance's own CPU limit, 0 to 100
+    memory_bytes: int
+    memory_limit_bytes: int
+
+
+def parse_stats(raw: dict[str, Any], cpu_limit_cores: float) -> Stats:
+    """Turn the JSON from Docker's stats endpoint into the numbers we show.
+
+    Docker reports running totals, so CPU use is the change since its previous sample divided by
+    the change in total machine CPU time, scaled by the number of CPUs. That gives cores in use,
+    which is then compared with how many cores this instance is allowed.
+    """
+    cpu, before = raw["cpu_stats"], raw["precpu_stats"]
+    cpu_delta = cpu["cpu_usage"]["total_usage"] - before["cpu_usage"]["total_usage"]
+    system_delta = cpu.get("system_cpu_usage", 0) - before.get("system_cpu_usage", 0)
+    online = cpu.get("online_cpus") or len(cpu["cpu_usage"].get("percpu_usage") or []) or 1
+    cores = cpu_delta / system_delta * online if system_delta > 0 and cpu_delta > 0 else 0.0
+    # Throttling keeps real use under the limit, but two samples never line up perfectly.
+    percent = min(100.0, cores / cpu_limit_cores * 100)
+
+    memory = raw["memory_stats"]
+    cache = memory.get("stats", {})
+    # Page cache counts as "used" in the raw figure but is given back under pressure, so leave
+    # it out the way `docker stats` does. cgroup v2 calls it inactive_file, v1 calls it cache.
+    reclaimable = cache.get("inactive_file", cache.get("cache", 0))
+    used = max(0, memory.get("usage", 0) - reclaimable)
+    return Stats(round(percent, 1), used, memory.get("limit", 0))
+
+
 class Driver(Protocol):
     def inspect(self, instance_id: int) -> Observed | None: ...
+    def stats(self, instance_id: int) -> Stats | None: ...
     def create_and_start(self, spec: Spec) -> Observed: ...
     def start(self, instance_id: int) -> Observed: ...
     def stop(self, instance_id: int) -> None: ...
@@ -96,6 +128,21 @@ class DockerDriver:
             return None
         except DockerException as e:
             raise DriverError(f"docker inspect failed: {e}") from e
+
+    def stats(self, instance_id: int) -> Stats | None:
+        """One sample, or None if there is no running container. Takes about a second."""
+        try:
+            container = self.client.containers.get(container_name(instance_id))
+            if not container.attrs["State"]["Running"]:
+                return None
+            raw = container.stats(stream=False)  # waits for two samples so it can diff them
+        except NotFound:
+            return None
+        except DockerException as e:
+            raise DriverError(f"docker stats failed: {e}") from e
+        nano_cpus = container.attrs["HostConfig"]["NanoCpus"]
+        online = raw["cpu_stats"].get("online_cpus") or 1
+        return parse_stats(raw, nano_cpus / 1e9 if nano_cpus else float(online))
 
     def create_and_start(self, spec: Spec) -> Observed:
         image = IMAGES[spec.image]  # type: ignore[index]

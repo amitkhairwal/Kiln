@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Instance, Status } from './api'
-import { anyPending, cpu, duration, memory, usd } from './format'
+import { anyPending, cpu, duration, memory, sparkline, statsUrl, usd } from './format'
 
 function instance(status: Status): Instance {
   return { id: 1, label: 'web', plan_id: 'kiln-nano', image: 'nginx', status, failure_reason: null, port: null, created_at: '' }
@@ -41,5 +41,30 @@ describe('duration', () => {
     expect(duration(90)).toBe('1m')
     expect(duration(3600)).toBe('1h')
     expect(duration(9000)).toBe('2h 30m')
+  })
+})
+
+describe('statsUrl', () => {
+  it('follows the page: ws on http, wss on https', () => {
+    expect(statsUrl(4, { protocol: 'http:', host: 'localhost:8080' })).toBe('ws://localhost:8080/api/instances/4/stats')
+    expect(statsUrl(4, { protocol: 'https:', host: 'kiln.example.com' })).toBe('wss://kiln.example.com/api/instances/4/stats')
+  })
+})
+
+describe('sparkline', () => {
+  it('puts 0 at the bottom and the max at the top', () => {
+    expect(sparkline([0, 100], 100, 40)).toBe('0.0,40.0 100.0,0.0')
+  })
+
+  it('does not rescale to the data, so a quiet instance looks quiet', () => {
+    expect(sparkline([5, 5], 100, 100)).toBe('0.0,95.0 100.0,95.0')
+  })
+
+  it('clamps a sample over the max', () => {
+    expect(sparkline([250], 100, 40)).toBe('0.0,0.0')
+  })
+
+  it('keeps a short history against the right edge', () => {
+    expect(sparkline([50, 50], 100, 10, 100, 5)).toBe('75.0,5.0 100.0,5.0')
   })
 })

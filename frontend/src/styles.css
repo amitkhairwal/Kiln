@@ -154,3 +154,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tag { font-size: 0.75rem; color: var(--warn); background: var(--warn-bg); border-radius: 99px; padding: 0.05rem 0.5rem; margin-left: 0.4rem; }
 .rules { font-size: 0.85rem; max-width: 40rem; }
 .month { max-width: 14rem; }
+
+.live-state { font-size: 0.8rem; font-weight: 400; }
+.stats { display: grid; gap: 0.5rem; max-width: 26rem; }
+.stat { display: flex; align-items: baseline; gap: 0.5rem; }
+.stat strong { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.spark { width: 100%; height: 4rem; }
+.spark polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }

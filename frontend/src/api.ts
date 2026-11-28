@@ -61,6 +61,14 @@ export interface Usage {
   total_micro_usd: number
 }
 
+export interface StatsSample {
+  at: string
+  running: boolean
+  cpu_percent?: number
+  memory_bytes?: number
+  memory_limit_bytes?: number
+}
+
 export interface Page<T> {
   data: T[]
   page: number
@@ -101,6 +109,8 @@ let onUnauthorized: () => void = () => {}
 export function setToken(value: string | null) {
   token = value
 }
+
+export const getToken = () => token
 
 /** Called when the server rejects the token, so the app can send the user back to the login. */
 export function setUnauthorizedHandler(handler: () => void) {
