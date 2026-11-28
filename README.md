@@ -122,6 +122,25 @@ is skipped when there is none, so run the suite once on a machine with Docker. T
 tests use fakeredis, and one more runs the Lua script on a real Redis when `REDIS_TEST_URL` is set
 (CI does this).
 
+## Benchmarks
+
+Measured with `bench/bench.py` against `docker compose up` on a Windows laptop with Docker
+Desktop. One worker, default settings except the raised rate limit the script needs.
+
+| What | Result |
+|------|--------|
+| Create to running, one at a time (15 runs) | p50 2.9 s, p95 6.7 s |
+| Five created at once | first running after 5.8 s, last after 14.3 s |
+| `docker kill` on a running instance, 10 kills | container back at p50 4.1 s, API says running at p50 4.1 s |
+| 50 creates at the same moment, limit 5 | 5 created, 45 refused with 403 |
+| 20 identical requests, one `Idempotency-Key` | 1 instance created, 19 replays |
+
+The worker handles one instance at a time, so five at once queue behind each other. Recovery is
+bounded by design, not by Docker: a running instance is compared with its container at most every
+5 seconds and the worker polls every second. These numbers move between runs. An earlier partial
+run on the same machine gave p50 2.3 s and p95 4.5 s for the one-at-a-time case, so read them as a
+range, not a promise. The script and what each step does are in [bench](bench).
+
 ## Design notes
 
 The reasoning behind the main choices, with what was considered and rejected, is in [docs/decisions](docs/decisions).
